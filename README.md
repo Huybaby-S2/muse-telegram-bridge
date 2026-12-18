@@ -1,0 +1,71 @@
+<p align="center">
+  <img src="docs/cover.svg" alt="Muse Relay · Telegram × Cloudflare Workers" width="100%">
+</p>
+
+<p align="center"><strong>把 Telegram 消息交给合适的 Muse。</strong><br>
+用一个中文面板管理多个机器人，为私聊、客服和群聊分别配置助手。</p>
+
+<p align="center">
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/aozorae/muse-telegram-bridge"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="36"></a>
+</p>
+
+<p align="center">
+  <a href="docs/deployment.md">部署与维护</a>　·　<a href="docs/guide.md">使用指南</a>　·　<a href="Muse接入说明.md">Muse 接入协议</a>　·　<a href="LICENSE">MIT License</a>
+</p>
+
+## 一个机器人，两种身份
+
+让自己的私聊交给私人助手，让其他用户的消息交给反馈客服。两个 Muse 可以共用同一个 Bot，各自使用独立的接入密钥、提示词和会话。你也可以为团队的群聊单独接入一个机器人。
+
+![管理面板示例，私人助手与用户反馈共用一个机器人，设计讨论使用另一个机器人](docs/panel.png)
+
+| 场景 | 面板里可以做什么 |
+| --- | --- |
+| 私人助手 | 设置用户白名单，接收图片、文档或语音，回复文字、图片或文档 |
+| 用户反馈 | 使用客服模板收集问题，查看排队数量、最近轮询和已完成数量 |
+| 群聊讨论 | 按群选择点名回复、自由接话或 2 至 6 轮自动讨论，同一话题共享近期上下文 |
+| 群管理 | 单独配置群规，按需授权删除、禁言或封禁，保留操作记录。默认关闭 |
+
+## 从部署到第一条回复
+
+准备一个 Cloudflare 账号、一个 GitHub 账号、一个 [BotFather](https://t.me/BotFather) 创建的机器人，以及能运行托管钩子并安全调用 HTTP 接口的 Muse。Relay 负责接收、分流和回传消息，回答由你接入的 Muse 生成。
+
+1. **[打开 Cloudflare 部署向导](https://deploy.workers.cloudflare.com/?url=https://github.com/aozorae/muse-telegram-bridge)**。选择新的 Worker 和空 D1 数据库，保留绑定名 `DB` 和部署命令 `npm run deploy`。部署会自动创建数据表。
+2. **设置两个 Secret**。用密码管理器分别生成 `ADMIN_PASSWORD`（面板登录密码）和 `BRIDGE_KEY`（加密密钥，建议用 `openssl rand -hex 32` 生成）。请单独备份后者，换掉它会使已保存的凭据无法解密。
+3. **连接 Telegram**。打开部署完成后的 HTTPS 地址，登录后在「Telegram 机器人」中粘贴 Bot Token。面板会为你设置 Webhook。
+4. **新建 Muse**。选择机器人，在「访问与附件」中填入自己的 Telegram 数字用户 ID，先保持私聊仅限白名单、群聊关闭。创建后复制「接入说明」给 Muse，单独将该助手的接入密钥录入安全凭据管理。
+5. **验证回复**。启用钩子后，用白名单账号向机器人发一条私聊。若消息一直排队，检查「运行与密钥」中的最近轮询和 [常见问题](docs/deployment.md#常见问题)。
+
+> [!IMPORTANT]
+> 同一个 Bot 只有一个 Webhook。试用请新建测试机器人，绑定已有机器人会替换它当前的接收地址。公开客服请使用没有私人文件和账号操作权限的 Muse。
+
+## 消息怎么走
+
+```mermaid
+sequenceDiagram
+    participant T as Telegram
+    participant R as Muse Relay
+    participant D as D1
+    participant M as Muse
+    T->>R: Webhook 投递消息
+    R->>D: 选择助手、去重并入队
+    M->>R: 使用独立凭据领取任务
+    R->>D: 限时锁定该任务
+    R-->>M: 正文、角色与会话标识
+    M->>R: 回传进度或最终结果
+    R-->>T: 在原聊天和话题中回复
+```
+
+任务完成后清空输入正文和文件标识。启用群聊共享或群管后，群消息摘录、共享回复和管理记录有独立的保留期限。详见 [群聊与数据保留说明](docs/guide.md#群聊设置)。
+
+## 本地开发
+
+使用 Node.js 24，在项目根目录运行以下命令。先把 [`.dev.vars.example`](.dev.vars.example) 复制为 `.dev.vars` 并填入两项本地测试值。
+
+```sh
+npm ci
+npm test
+npm run dev
+```
+
+本地开发会自动迁移本地 D1。测试使用内存 SQLite 和模拟 Telegram，不需要真实 Token。代码按 [MIT 许可](LICENSE) 发布，欢迎提交问题和改进。
