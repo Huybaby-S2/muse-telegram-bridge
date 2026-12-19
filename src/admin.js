@@ -33,7 +33,8 @@ function settings(data) {
 }
 
 async function overview(db) {
-  const [channels, muses] = await db.batch([
+  const [settings, channels, muses] = await db.batch([
+    db.prepare("SELECT CAST(owner_id AS TEXT) AS owner_id FROM bridge_settings"),
     db.prepare("SELECT id,username,connected,token_box IS NULL AS legacy FROM channels ORDER BY rowid"),
     db.prepare(`SELECT m.id,m.name,m.bot_id,m.enabled,m.dm,m.groups_mode,m.users,m.groups,
       m.priority,m.prompt,m.shared_groups,m.attachments,m.last_poll,m.signal_id,m.key_hash IS NULL AS original_key,
@@ -41,7 +42,7 @@ async function overview(db) {
       (SELECT count(*) FROM jobs j WHERE j.muse_id=m.id AND j.done IS NOT NULL) AS completed
       FROM muses m ORDER BY m.created,m.rowid`),
   ]);
-  return { ...await directory(db), channels: channels.results, muses: muses.results.map(m => ({
+  return { ...settings.results[0], ...await directory(db), channels: channels.results, muses: muses.results.map(m => ({
     ...m, users: JSON.parse(m.users), groups: JSON.parse(m.groups), shared_groups: JSON.parse(m.shared_groups),
   })) };
 }
@@ -78,6 +79,15 @@ async function connect(env, data, origin) {
 export async function admin(env, path, data, origin) {
   const db = env.DB;
   if (path === "/api/state") return overview(db);
+  if (path === "/api/owner") {
+    const id = data.owner_id;
+    if (typeof id !== "string" || (id !== "" && (!/^[1-9]\d{0,15}$/.test(id) || !Number.isSafeInteger(Number(id))))) {
+      invalid("请填写一个 Telegram 数字用户 ID，留空可解除绑定");
+    }
+    await db.prepare("UPDATE bridge_settings SET owner_id=?, revision=revision+1 WHERE owner_id IS NOT ?")
+      .bind(id ? Number(id) : null, id ? Number(id) : null).run();
+    return { owner_id: id || null };
+  }
   if (path === "/api/connect") return connect(env, data, origin);
   if (path === "/api/scan") return prepareScan(env, data.bot_id, origin);
   if (path === "/api/probe") return probe(env, data);

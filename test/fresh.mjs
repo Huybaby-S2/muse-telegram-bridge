@@ -20,6 +20,7 @@ async function api(path, body) {
 
 await api("login", { password: env.ADMIN_PASSWORD });
 const empty = await api("state");
+assert.equal(empty.owner_id, null);
 for (const field of ["channels", "muses", "groups"]) assert.deepEqual(empty[field], []);
 
 const calls = [];
@@ -40,5 +41,5 @@ const state = await api("state");
 assert.equal(state.muses[0].id, muse.id);
 assert.equal((await api("key", { id: muse.id })).key, muse.key);
 assert.ok(!JSON.stringify(state).includes(muse.key));
-await worker.scheduled({}, env);
+await worker.scheduled({ scheduledTime: Date.UTC(2026, 0, 1, 2, 17) }, env);
 console.log("Fresh install passed: empty database, login, mock webhook, first Muse and cleanup.");

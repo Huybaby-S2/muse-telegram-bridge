@@ -24,7 +24,7 @@ export function choice(value, name, checked, detail) {
   return label;
 }
 
-export function groupPanel({ api, action, notice, canLeave, show, markDirty, access }) {
+export function groupPanel({ api, action, notice, canLeave, show, markDirty, access, revealSelection }) {
   let state, group, mode, scanning = false;
   const selected = () => Array.from($("speakers").querySelectorAll("input:checked"), el => el.value);
   const membership = bot => state.memberships.find(b => b.chat_id === group.chat_id && b.bot_id === bot);
@@ -35,7 +35,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
   function view(name) {
     for (const tab of $("groupTabs").children) tab.setAttribute("aria-pressed", String(tab.dataset.view === name));
     for (const section of document.querySelectorAll("[data-group]")) section.hidden = section.dataset.group !== name;
-    if (name === "guard") $("loadLog").click();
+    if (name === "guard") loadLog();
   }
   for (const tab of $("groupTabs").children) tab.onclick = () => view(tab.dataset.view);
   $("editRules").onclick = () => { view("rules"); $("groupRules").focus(); };
@@ -46,20 +46,36 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
     markDirty();
   };
 
-  action("loadLog", async () => {
-    const chat_id = group.chat_id;
-    const { entries } = await api("moderation-log", { chat_id });
-    if (group?.chat_id !== chat_id) return;
+  async function loadLog() {
+    const log = $("modLog");
+    const loading = node("p", "正在读取近期操作…");
+    log.replaceChildren(loading);
+    $("loadLog").disabled = true;
+    let entries;
+    try {
+      const result = await api("moderation-log", { chat_id: group.chat_id });
+      entries = result.entries;
+    } catch (error) {
+      loading.className = "error";
+      loading.textContent = "记录加载失败，请刷新重试。" + error.message;
+      return;
+    } finally {
+      if (loading.isConnected) $("loadLog").disabled = false;
+    }
+    if (!loading.isConnected) return;
     const statuses = { success:"已执行", failed:"执行失败", unknown:"结果未确认" };
-    $("modLog").replaceChildren(...entries.map(item => {
+    log.replaceChildren(...entries.map(item => {
       const line = node("article", "");
       line.append(node("b", [item.muse_name, actions[item.action], statuses[item.outcome]].join(" · ")),
-        node("small", [new Date(item.created*1000).toLocaleString("zh-CN"), "用户 " + item.user_id, "消息 " + item.message_id].join(" · ")),
+        node("small", [new Date(item.created*1000).toLocaleString("zh-CN"), "目标用户 " + item.user_id,
+          item.actor_id && "发令者 " + item.actor_id, (item.actor_id ? "指令 " : "消息 ") + item.message_id,
+          item.target_message_id && "目标消息 " + item.target_message_id].filter(Boolean).join(" · ")),
         node("p", item.reason));
       return line;
     }));
-    if (!entries.length) $("modLog").append(node("p", "本群暂无操作记录。"));
-  });
+    if (!entries.length) log.append(node("p", "本群暂无操作记录。"));
+  }
+  $("loadLog").onclick = loadLog;
 
   function renderActions(active) {
     const muse = state.muses.find(m => m.id === $("moderator").value);
@@ -171,6 +187,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
   }
 
   function open(g) {
+    const hadFocus = $("chatList").contains(document.activeElement);
     group = g;
     show(state);
     $("chatCount").textContent = state.groups.length;
@@ -184,6 +201,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
       button.onclick = () => { if (!scanning && item !== group && canLeave()) open(item); };
       return button;
     }));
+    revealSelection($("chatList"), hadFocus);
     $("emptyGroups").hidden = Boolean(g);
     $("groupDetail").hidden = $("saveGroup").hidden = !g;
     $("findHelp").open = !g;
@@ -209,7 +227,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
     renderMembers();
     preview();
     renderGuard(g.moderator_id, g.actions || []);
-    if (!$("guard").hidden) $("loadLog").click();
+    if (!$("guard").hidden) loadLog();
   }
 
   async function reload(id) {
@@ -259,6 +277,9 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
       await reload(id ?? group?.chat_id);
       status.textContent = (ids.length ? "已确认加入 " + found.size + " 个群聊。" : "还没有群聊记录，请在群里发送下方识别命令。") +
         (failures ? "有 " + failures + " 项检查失败，请核对机器人绑定后重试。" : "");
+    } catch (error) {
+      status.textContent = "群聊探测未完成，请重新探测。";
+      throw error;
     } finally {
       for (const key of locked) $(key).inert = false;
       scanning = false;
@@ -271,8 +292,12 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
 
   action("saveGroup", async () => {
     const participants = mode === "solo" ? [] : selected();
-    if (mode !== "solo" && !participants.length) throw new Error("请选择参与助手");
-    if (mode === "auto" && participants.length < 2) throw new Error("讨论需要至少两位助手");
+    if (mode !== "solo" && participants.length < (mode === "auto" ? 2 : 1)) {
+      view("chat");
+      const next = $("speakers").querySelector("input:enabled:not(:checked),button");
+      (next || $("reading")).focus();
+      throw new Error(participants.length ? "讨论需要至少两位助手" : "请选择参与助手");
+    }
     const turns = mode === "auto" ? Number($("turns").value) : 0;
     const full_chat = mode !== "solo" && $("reading").value === "all";
     const prompt = $("groupPrompt").value, rules = $("groupRules").value;
@@ -280,6 +305,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
     const actions = checkedActions();
     if (moderator_id && (!full_chat || !participants.includes(moderator_id))) {
       view("guard");
+      $("moderator").focus();
       throw new Error("值班助手需要参与全部群消息，请调整参与者或关闭智能群管");
     }
     if (moderator_id && !rules.trim()) {
@@ -288,6 +314,7 @@ export function groupPanel({ api, action, notice, canLeave, show, markDirty, acc
     }
     if (moderator_id && !actions.length) {
       view("guard");
+      ($("guardActions").querySelector("input:enabled") || $("moderator")).focus();
       throw new Error("请选择群管操作或关闭智能群管");
     }
     if (actions.includes("ban") && (moderator_id !== group.moderator_id || !group.actions.includes("ban")) &&

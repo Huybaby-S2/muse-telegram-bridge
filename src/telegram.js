@@ -119,7 +119,7 @@ async function recordGroupInput(db, m, thread, attachment) {
       m.chat.id, m.chat.id, m.message_id).run();
 }
 
-export async function receive(update, env, ctx, bot) {
+export async function receive(update, env, ctx, bot, ownerRevision) {
   const m = update.message;
   if (!m?.from || m.sender_chat) return;
   const attachment = attachmentOf(m);
@@ -142,6 +142,7 @@ export async function receive(update, env, ctx, bot) {
   if (m.from.is_bot && !listener) return;
   const payload = parseMessage(m, bot, listener);
   if (!payload) return;
+  if (ownerRevision != null) payload.owner_revision = ownerRevision;
   if (listener) {
     const { results: bots } = await db.prepare("SELECT id,username FROM channels").all();
     // Native bot updates include progress edits and duplicate the bridge's own final replies.

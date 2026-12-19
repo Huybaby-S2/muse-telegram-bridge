@@ -3,6 +3,8 @@ import { adminAuth, botEnv, digest, hookSecret, saveLegacyKey } from "./security
 import { admin } from "./admin.js";
 import { jobFile, poll, ready, report } from "./queue.js";
 import { observeGroup } from "./groups.js";
+import { ownerCommand, ownerRevision } from "./owner.js";
+import { expireHistory } from "./private-context.js";
 
 function json(data, status = 200, retryAfter) {
   const headers = { "Cache-Control": "no-store" };
@@ -65,12 +67,17 @@ async function route(request, env, ctx) {
   if (hook) {
     const secret = hook[1] ? await hookSecret(env, hook[1]) : env.WEBHOOK_SECRET;
     if (!secret || request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== secret) throw new BridgeError(403, "forbidden");
-    const bot = await env.DB.prepare("SELECT id,id AS bot_id,username,token_box FROM channels WHERE id=?")
+    const bot = await env.DB.prepare(`SELECT id,id AS bot_id,username,token_box,owner_id,revision
+      FROM channels CROSS JOIN bridge_settings WHERE id=?`)
       .bind(Number(hook[1] || env.BOT_TOKEN?.split(":")[0] || 0)).first();
     if (!bot || Boolean(hook[1]) !== Boolean(bot.token_box)) throw new BridgeError(503, "bot_unavailable");
     const update = await readJson(request);
     if (!await observeGroup(env.DB, update, bot) && update.message) {
-      await receive(update, await botEnv(env, bot), ctx, bot);
+      const runtime = await botEnv(env, bot);
+      const revision = ownerRevision(update.message, bot);
+      if (!await ownerCommand(runtime, update.message, bot, revision)) {
+        await receive(update, runtime, ctx, bot, revision);
+      }
     }
     return json({ ok: true });
   }
@@ -118,7 +125,11 @@ export default {
       return json({ error: "temporarily_unavailable" }, 503, 3);
     }
   },
-  async scheduled(_event, env) {
+  async scheduled(event, env) {
+    await expireHistory(env.DB).run();
+    // Share one trigger with the daily maintenance run at 02:17 UTC.
+    const scheduled = new Date(event.scheduledTime);
+    if (scheduled.getUTCHours() !== 2 || scheduled.getUTCMinutes() !== 17) return;
     await env.DB.batch([
       env.DB.prepare("DELETE FROM login_limits WHERE expires<=unixepoch()"),
       env.DB.prepare("DELETE FROM moderation_log WHERE created<=unixepoch()-2592000"),

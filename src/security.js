@@ -2,7 +2,15 @@ import { BridgeError } from "./telegram.js";
 
 const utf8 = new TextEncoder();
 const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
-const base64 = data => btoa(String.fromCharCode(...new Uint8Array(data)));
+function base64(data) {
+  // A full multilingual reply can exceed the runtime's argument limit.
+  const bytes = new Uint8Array(data);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(binary);
+}
 export const newKey = () => base64(crypto.getRandomValues(new Uint8Array(32)))
   .replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 export const digest = async s => base64(await crypto.subtle.digest("SHA-256", utf8.encode(s)));
@@ -32,7 +40,7 @@ export async function botEnv(env, row) {
     if (!env.BOT_TOKEN?.startsWith(row.bot_id + ":")) throw new BridgeError(503, "原机器人 Token 与绑定不符");
     return env;
   }
-  return { DB: env.DB, BOT_TOKEN: await unseal(env, row.bot_id, row.token_box) };
+  return { DB: env.DB, BRIDGE_KEY: env.BRIDGE_KEY, BOT_TOKEN: await unseal(env, row.bot_id, row.token_box) };
 }
 
 export async function saveLegacyKey(env, id, hash, key) {
