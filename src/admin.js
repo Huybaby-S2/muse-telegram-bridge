@@ -115,9 +115,9 @@ export async function admin(env, path, data, origin) {
     const key = newKey();
     const id = crypto.randomUUID();
     const added = await db.prepare(`INSERT INTO muses
-      (name,enabled,dm,groups_mode,users,groups,priority,prompt,shared_groups,attachments,id,key_hash,key_box,bot_id)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,id FROM channels WHERE id=? AND connected=1 RETURNING id`)
-      .bind(...values, id, await digest(key), await seal(env, "muse:" + id, key), data.bot_id ?? null).first();
+      (name,enabled,dm,groups_mode,users,groups,priority,prompt,shared_groups,attachments,id,key_hash,key_box,signal_id,bot_id)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,id FROM channels WHERE id=? AND connected=1 RETURNING id`)
+      .bind(...values, id, await digest(key), await seal(env, "muse:" + id, key), crypto.randomUUID(), data.bot_id ?? null).first();
     if (!added) invalid("请先连接 Telegram 机器人");
     return { id, key };
   }

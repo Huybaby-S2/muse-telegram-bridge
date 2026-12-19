@@ -94,9 +94,13 @@ const deliver = (id, from, chat, text, entities = [], second = false, reply = un
     { "X-Telegram-Bot-Api-Secret-Token": second ? webhook : "test" });
 const auth = key => ({ Authorization: "Bearer " + key });
 const poll = async key => (await request("/v1/poll", {}, auth(key))).data.job;
-assert.ok((await admin("state")).muses.every(m => m.signal_id === null));
+const initialMuses = (await admin("state")).muses;
+assert.equal(initialMuses.find(m => m.id === "main").signal_id, null);
+const initialSignal = id => initialMuses.find(m => m.id === id).signal_id;
+assert.ok(initialSignal(service.id) && initialSignal(other.id));
+assert.notEqual(initialSignal(service.id), initialSignal(other.id));
 const toggle = (m, enabled) => admin("signal", { id: m.id, enabled });
-const signal = await toggle(service, true);
+const signal = { signal_id: initialSignal(service.id) };
 assert.deepEqual(await toggle(service, true), signal);
 const secondSignal = await toggle(other, true);
 const probe = async (body, ready) => assert.deepEqual((await request("/v1/ready", body)).data, { ready });
