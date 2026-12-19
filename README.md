@@ -2,8 +2,8 @@
   <img src="docs/cover.svg" alt="Muse Relay · Telegram × Cloudflare Workers" width="100%">
 </p>
 
-<p align="center"><strong>把 Telegram 消息交给合适的 Muse。</strong><br>
-用一个中文面板管理多个机器人，为私聊、客服和群聊分别配置助手。</p>
+<p align="center"><strong>在 Telegram 里使用和管理多个 Muse。</strong><br>
+私聊自动压缩上下文，群聊支持多助手讨论和智能群管。</p>
 
 <p align="center">
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/aozorae/muse-telegram-bridge"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="36"></a>
@@ -13,18 +13,17 @@
   <a href="docs/deployment.md">部署与维护</a>　·　<a href="docs/guide.md">使用指南</a>　·　<a href="Muse接入说明.md">Muse 接入协议</a>　·　<a href="LICENSE">MIT License</a>
 </p>
 
-## 一个机器人，两种身份
+## 核心功能
 
-让自己的私聊交给私人助手，让其他用户的消息交给反馈客服。两个 Muse 可以共用同一个 Bot，各自使用独立的接入密钥、提示词和会话。你也可以为团队的群聊单独接入一个机器人。
+| 功能 | 工作方式 |
+| --- | --- |
+| 私聊自动压缩 | 每满 12 轮问答自动生成摘要。第 13 轮追问时，Muse 会同时收到摘要和最近 2 轮原文。 |
+| D1 上下文存储 | 私聊问答加密存入 Cloudflare D1，按 Muse、用户和话题隔离。追问时自动加载近 24 小时内的上下文。 |
+| 智能群管 | 按群指定值班 Muse，分别授权删消息、禁言或封禁，默认关闭。绑定全局账号后，也可以直接回复目标消息发出管理指令。 |
+| 多助手讨论 | 每个群可选择点名回复、自由接话或 2 至 6 轮自动讨论。参与讨论的 Muse 可以看到同群、同话题下其他助手近 6 小时内的回复，最多 8 条。 |
+| 多机器人分流 | 在中文面板里管理多个 Telegram Bot。同一个 Bot 可按用户白名单将消息分给不同的 Muse，每个 Muse 独立配置密钥和提示词。 |
 
 ![管理面板示例，私人助手与用户反馈共用一个机器人，设计讨论使用另一个机器人](docs/panel.png)
-
-| 场景 | 面板里可以做什么 |
-| --- | --- |
-| 私人助手 | 设置用户白名单，收发附件，结合近 24 小时的私聊问答和摘要回答追问 |
-| 用户反馈 | 使用客服模板收集问题，查看排队数量、最近轮询和已完成数量 |
-| 群聊讨论 | 按群选择点名回复、自由接话或 2 至 6 轮自动讨论，同一话题共享近期上下文 |
-| 群管理 | 按群授权自动管理，也可绑定一个全局账号直接发令。两种方式默认均未授权 |
 
 ## 从部署到第一条回复
 
