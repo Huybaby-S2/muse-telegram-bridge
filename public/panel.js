@@ -238,7 +238,7 @@ function displayKey(key) {
   $("keyForm").hidden = true;
   $("editKey").hidden = false;
   text("keyNote", key ? "仅供当前 Muse 的安全凭据管理使用。复制接入说明不会包含密钥。" :
-    "尚无可显示的密钥。旧版只存摘要，原密钥下次通过鉴权后即可查看。若已遗失，请设置新密钥。");
+    "密钥仅存摘要，创建或重置时显示一次，之后无法查看。若已遗失，请设置新密钥。");
 }
 
 function guide(key) {

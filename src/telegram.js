@@ -172,9 +172,16 @@ export async function receive(update, env, ctx, bot, ownerRevision) {
   if (muse.attachments && attachment) payload.attachment = attachment;
   if (!payload.text && !payload.attachment) return;
   const revision = muse.participant && (ambient || muse.turns || muse.id === muse.moderator_id) ? muse.revision : null;
-  const result = await db.prepare(`INSERT INTO jobs(muse_id,source_bot,update_id,chat_id,message_id,thread_id,payload,discussion_rev,ambient)
-    VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
-    .bind(muse.id, bot.id, update.update_id, m.chat.id, m.message_id, thread, JSON.stringify(payload), revision, Number(ambient)).run();
+  // Sender rate limit + per-Muse queue cap: spam must not turn into agent
+  // runs. Dropped updates still return 200 so Telegram does not retry them.
+  const load = await db.prepare(`SELECT
+    (SELECT count(*) FROM jobs WHERE muse_id=? AND done IS NULL) AS pending,
+    (SELECT count(*) FROM jobs WHERE muse_id=? AND from_id=? AND created>unixepoch()-60) AS recent`)
+    .bind(muse.id, muse.id, m.from.id).first();
+  if (load.pending >= 50 || load.recent >= 60) return;
+  const result = await db.prepare(`INSERT INTO jobs(muse_id,source_bot,update_id,chat_id,message_id,thread_id,payload,discussion_rev,ambient,from_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
+    .bind(muse.id, bot.id, update.update_id, m.chat.id, m.message_id, thread, JSON.stringify(payload), revision, Number(ambient), m.from.id).run();
   if (result.meta.changes && !ambient) ctx.waitUntil(typing(env, { chat_id: m.chat.id, thread_id: thread }));
 }
 

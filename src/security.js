@@ -43,11 +43,13 @@ export async function botEnv(env, row) {
   return { DB: env.DB, BRIDGE_KEY: env.BRIDGE_KEY, BOT_TOKEN: await unseal(env, row.bot_id, row.token_box) };
 }
 
-export async function saveLegacyKey(env, id, hash, key) {
-  const box = await seal(env, "muse:" + id, key);
-  // A concurrent rotation must never be overwritten by a late request.
-  await env.DB.prepare("UPDATE muses SET key_box=? WHERE id=? AND key_hash=? AND key_box IS NULL")
-    .bind(box, id, hash).run();
+// Fail closed on weak operator secrets: the KDF is a single SHA-256 round,
+// so entropy must come from the secret itself (openssl rand -hex 32).
+export function assertSecrets(env) {
+  if (!env.BRIDGE_KEY || env.BRIDGE_KEY.length < 32 ||
+      !env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 20) {
+    throw new BridgeError(503, "BRIDGE_KEY 至少 32 位、ADMIN_PASSWORD 至少 20 位随机字符");
+  }
 }
 
 async function sign(key, text) {
@@ -64,7 +66,7 @@ const cookie = (value, seconds) => ({
 });
 
 export async function adminAuth(req, env, path, readJson) {
-  if (!env.ADMIN_PASSWORD || !env.BRIDGE_KEY) throw new BridgeError(503, "请配置 ADMIN_PASSWORD 和 BRIDGE_KEY");
+  assertSecrets(env);
   if (req.method === "POST" && (req.headers.get("Origin") !== new URL(req.url).origin ||
       !req.headers.get("Content-Type")?.startsWith("application/json"))) throw new BridgeError(403, "来源无效");
   const now = Math.floor(Date.now() / 1000);

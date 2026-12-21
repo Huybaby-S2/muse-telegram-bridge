@@ -9,7 +9,7 @@ const { sqlite, DB } = database(`
   INSERT INTO bot VALUES(1,100,'oldbot','["42"]');
   INSERT INTO jobs(id,chat_id,message_id,done) VALUES(10,42,5,unixepoch());
 `);
-const env = { DB, ADMIN_PASSWORD: "local", BRIDGE_KEY: "sample", MUSE_KEY: "old",
+const env = { DB, ADMIN_PASSWORD: "local-admin-password-2026", BRIDGE_KEY: "sample-bridge-key-0123456789abcdef", MUSE_KEY: "old",
   BOT_TOKEN: "100:example", WEBHOOK_SECRET: "test" };
 const pending = [];
 const ctx = { waitUntil: p => pending.push(p) };
@@ -70,7 +70,7 @@ async function request(path, body, headers = {}, expected = 200) {
   return { data, cookie: res.headers.get("Set-Cookie")?.split(";")[0] };
 }
 await request("/api/state", undefined, {}, 401);
-const { cookie } = await request("/api/login", { password: "local" });
+const { cookie } = await request("/api/login", { password: "local-admin-password-2026" });
 const admin = async (name, body) => (await request("/api/" + name, body, { cookie })).data;
 assert.equal((await admin("state")).muses[0].completed, 1);
 const opts = { name: "support", bot_id: 100, enabled: true, priority: 100, dm: "public",
@@ -82,12 +82,12 @@ const viewKey = async id => (await admin("key", { id })).key;
 await request("/api/key", { id: service.id }, {}, 401);
 await request("/api/key", { id: service.id }, { cookie, origin: "https://untrusted.invalid" }, 403);
 await request("/api/rotate", { id: service.id }, {}, 401);
-assert.equal(await viewKey("main"), env.MUSE_KEY);
-assert.equal(await viewKey(service.id), service.key);
-assert.equal(await viewKey(other.id), other.key);
+assert.equal(await viewKey("main"), null);
+assert.equal(await viewKey(service.id), null);
+assert.equal(await viewKey(other.id), null);
 assert.doesNotMatch(JSON.stringify(await admin("state")), /key_box|key_hash/);
 assert.ok(!JSON.stringify(await admin("state")).includes(service.key));
-assert.notEqual(sqlite.prepare("SELECT key_box FROM muses WHERE id=?").get(service.id).key_box, service.key);
+assert.equal(sqlite.prepare("SELECT key_box FROM muses WHERE id=?").get(service.id).key_box, null);
 const deliver = (id, from, chat, text, entities = [], second = false, reply = undefined) =>
   request(second ? "/telegram/200" : "/telegram", { update_id: id, message: { message_id: id, text, entities,
     chat: { id: chat, type: chat < 0 ? "supergroup" : "private" }, from: { id: from }, reply_to_message: reply } },
@@ -739,27 +739,35 @@ assert.equal((await admin("state")).owner_id,null);
 sqlite.exec("UPDATE moderation_log SET created=unixepoch()-2592001");
 await worker.scheduled(daily,env);
 assert.equal((await admin("moderation-log",{chat_id:-99})).entries.length,0);
-// Hash-only installations recover the key only after a valid authentication.
-sqlite.prepare("UPDATE muses SET key_box=NULL WHERE id=?").run(service.id);
+// Hash-only: authentication never backfills a readable key copy.
 assert.equal(await viewKey(service.id), null);
 await request("/v1/check", {}, auth("wrong"), 401);
-assert.equal(await viewKey(service.id), null);
 const activeSignal = await toggle(service, true);
 await request("/v1/check", activeSignal, auth(service.key));
-assert.equal(await viewKey(service.id), service.key);
-for (const key of ["", "short", "contains spaces and more", other.key]) {
+assert.equal(await viewKey(service.id), null);
+assert.equal(sqlite.prepare("SELECT key_box FROM muses WHERE id=?").get(service.id).key_box, null);
+for (const key of ["", "short", "contains spaces and more", "only-26-characters-key-000", other.key]) {
   await request("/api/rotate", { id: service.id, key }, { cookie }, 400);
 }
-assert.equal(await viewKey(service.id), service.key);
-const customKey = "sample-custom-key-for-test";
+const customKey = "sample-custom-key-for-test-0123456789";
 await admin("rotate", { id: service.id, key: customKey });
-assert.equal(await viewKey(service.id), customKey);
+assert.equal(await viewKey(service.id), null);
 await request("/v1/check", activeSignal, auth(customKey));
 await request("/v1/poll", {}, auth(service.key), 401);
 const rotated = await admin("rotate", { id: service.id });
-assert.equal(await viewKey(service.id), rotated.key);
+assert.equal(await viewKey(service.id), null);
 await request("/v1/check", activeSignal, auth(customKey), 401);
 await request("/v1/check", activeSignal, auth(rotated.key));
-assert.equal(await viewKey(other.id), other.key);
+assert.equal(await viewKey(other.id), null);
 assert.equal(await poll("old"), null);
+// Queue cap: 80 rapid messages from one sender enqueue at most the 50 pending cap.
+const jobsBefore = sqlite.prepare("SELECT count(*) n FROM jobs WHERE muse_id=?").get(service.id).n;
+for (let i = 0; i < 80; i++) await deliver(9001 + i, 12345, 12345, "spam " + i);
+const jobsAfter = sqlite.prepare("SELECT count(*) n FROM jobs WHERE muse_id=?").get(service.id).n;
+assert.ok(jobsAfter - jobsBefore <= 50, "rate limit enqueued " + (jobsAfter - jobsBefore));
+// Weak operator secrets fail closed.
+const weak = await worker.fetch(new Request(origin + "/api/login", { method: "POST",
+  headers: { origin, "Content-Type": "application/json" }, body: JSON.stringify({ password: "x" }) }),
+  { ...env, BRIDGE_KEY: "short", ADMIN_PASSWORD: "short" }, ctx);
+assert.equal(weak.status, 503);
 console.log("OK: migrations, routing, private history, isolation, attachments, discovery, permissions, full chat, skip, discussion, group prompts, moderation, global owner commands, revocation and cleanup");
