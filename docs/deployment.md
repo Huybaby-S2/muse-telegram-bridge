@@ -14,8 +14,8 @@
 
 | Secret | 设置方式 | 注意事项 |
 | --- | --- | --- |
-| `ADMIN_PASSWORD` | 密码管理器生成的高强度随机密码 | 面板登录使用。更换后已有会话失效 |
-| `BRIDGE_KEY` | 单独运行 `openssl rand -hex 32`，或使用密码管理器生成 64 位随机字符串 | 保护 Bot Token、Muse 密钥副本、Webhook 和私聊历史。与数据库分开备份，升级时保持不变 |
+| `ADMIN_PASSWORD` | 密码管理器生成的至少 20 位随机密码（代码强制，弱密码返回 503） | 面板登录使用。更换后已有会话失效 |
+| `BRIDGE_KEY` | 单独运行 `openssl rand -hex 32`（代码强制至少 32 位） | 保护 Bot Token、Muse 密钥副本、Webhook 和私聊历史。与数据库分开备份，升级时保持不变 |
 
 首次使用不需要设置 `BOT_TOKEN`、`WEBHOOK_SECRET` 或 `MUSE_KEY`。这三个环境变量仅供早期单机器人实例兼容使用。新机器人和助手均通过面板配置。
 

@@ -1,5 +1,5 @@
 import { BridgeError, receive } from "./telegram.js";
-import { adminAuth, botEnv, digest, hookSecret, saveLegacyKey } from "./security.js";
+import { adminAuth, assertSecrets, botEnv, digest, hookSecret } from "./security.js";
 import { admin } from "./admin.js";
 import { jobFile, poll, ready, report } from "./queue.js";
 import { observeGroup } from "./groups.js";
@@ -63,6 +63,7 @@ async function route(request, env, ctx) {
     return res;
   }
   if (request.method !== "POST") return json({ error: "not_found" }, 404);
+  assertSecrets(env);
   const hook = path.match(/^\/telegram(?:\/(\d+))?$/);
   if (hook) {
     const secret = hook[1] ? await hookSecret(env, hook[1]) : env.WEBHOOK_SECRET;
@@ -90,13 +91,11 @@ async function route(request, env, ctx) {
   if (!key) throw new BridgeError(401, "unauthorized");
   const hash = await digest(key);
   const muse = await env.DB.prepare(`SELECT m.id,m.bot_id,m.enabled,m.prompt,m.last_poll,m.signal_id,c.token_box,
-    (m.key_hash IS NOT NULL AND m.key_box IS NULL) AS needs_box,
     m.groups_mode,m.shared_groups,m.attachments,m.users
     FROM muses m JOIN channels c ON c.id=m.bot_id
     WHERE m.key_hash=? OR (m.id='main' AND m.key_hash IS NULL AND ?=1)`)
     .bind(hash, Number(key === env.MUSE_KEY)).first();
   if (!muse) throw new BridgeError(401, "unauthorized");
-  if (muse.needs_box) ctx.waitUntil(saveLegacyKey(env, muse.id, hash, key));
   if (path === "/v1/check") {
     const { signal_id } = await readJson(request);
     if (!muse.signal_id || signal_id !== muse.signal_id) throw new BridgeError(403, "signal_mismatch");

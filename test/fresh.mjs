@@ -39,7 +39,7 @@ const muse = await api("save", {
 });
 const state = await api("state");
 assert.equal(state.muses[0].id, muse.id);
-assert.equal((await api("key", { id: muse.id })).key, muse.key);
+assert.equal((await api("key", { id: muse.id })).key, null); // hash-only, shown once at creation
 assert.ok(!JSON.stringify(state).includes(muse.key));
 await worker.scheduled({ scheduledTime: Date.UTC(2026, 0, 1, 2, 17) }, env);
 console.log("Fresh install passed: empty database, login, mock webhook, first Muse and cleanup.");
